@@ -26,6 +26,25 @@ paths:
                   incident_id: { type: string }
         '400':
           description: missing consent_flag or unlocatable SOS (no coords/cell_info)
+  /api/incidents:
+    get:
+      summary: List incidents for operator triage queue
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 50 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, default: 0 }
+      responses:
+        '200':
+          description: list of incident summaries
   /api/incidents/{id}:
     get:
       summary: Get incident and candidates
@@ -41,6 +60,29 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Incident' }
         '404': { description: not found }
+  /api/incidents/{id}/audit:
+    get:
+      summary: Get persisted audit log entries for an incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: list of audit log entries }
+        '404': { description: not found }
+  /api/incidents/{id}/reprocess:
+    post:
+      summary: Re-enqueue an incident to the worker pipeline
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: queued }
+        '404': { description: not found }
+        '503': { description: worker queue unavailable }
   /api/incidents/{id}/verify:
     post:
       summary: Operator verifies or rejects a candidate (required before any dispatch step)

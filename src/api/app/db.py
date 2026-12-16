@@ -22,15 +22,23 @@ DATABASE_URL = os.getenv(
 )
 
 # Engine configuration with connection pooling
-engine = create_engine(
-    DATABASE_URL,
-    poolclass=QueuePool,
-    pool_size=10,
-    max_overflow=20,
-    pool_pre_ping=True,  # Verify connections before use
-    pool_recycle=3600,   # Recycle connections after 1 hour
-    echo=False,
-)
+_is_sqlite = DATABASE_URL.startswith("sqlite")
+if _is_sqlite:
+    engine = create_engine(
+        DATABASE_URL,
+        connect_args={"check_same_thread": False},
+        echo=False,
+    )
+else:
+    engine = create_engine(
+        DATABASE_URL,
+        poolclass=QueuePool,
+        pool_size=10,
+        max_overflow=20,
+        pool_pre_ping=True,  # Verify connections before use
+        pool_recycle=3600,   # Recycle connections after 1 hour
+        echo=False,
+    )
 
 # Session factory with explicit transaction settings
 SessionLocal = sessionmaker(
@@ -46,7 +54,9 @@ Base = declarative_base()
 
 @event.listens_for(Engine, "connect")
 def receive_connect(dbapi_conn, connection_record):
-    """Enable PostGIS extensions on connection establishment."""
+    """Enable PostGIS extensions on PostgreSQL connection establishment."""
+    if _is_sqlite:
+        return
     try:
         cursor = dbapi_conn.cursor()
         cursor.execute("CREATE EXTENSION IF NOT EXISTS postgis")

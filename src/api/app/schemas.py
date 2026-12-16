@@ -79,3 +79,27 @@ class DispatchLogIn(BaseModel):
     operator_id: str
     action: Literal["would_dispatch_boat", "would_dispatch_helicopter", "request_drone"]
     note: Optional[str] = None
+
+
+class AuditLogOut(BaseModel):
+    audit_id: str
+    incident_id: str
+    candidate_id: Optional[str] = None
+    operator_id: Optional[str] = None
+    action: str
+    detail: Optional[dict] = None
+    created_utc: str
+
+
+class IncidentSummaryOut(BaseModel):
+    incident_id: str
+    created_utc: str
+    status: str
+    source: Optional[str] = None
+    comm_type: Optional[str] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    accuracy_m: Optional[float] = None
+    candidate_count: int = 0
+    top_score: Optional[float] = None
+    top_candidate_id: Optional[str] = None

@@ -13,6 +13,9 @@ export default function App() {
           </div>
         </div>
         <nav className="topnav">
+          <NavLink to="/incidents" className={({ isActive }) => (isActive ? "active" : "")}>
+            Incidents
+          </NavLink>
           <NavLink to="/simulate" className={({ isActive }) => (isActive ? "active" : "")}>
             Send SOS
           </NavLink>

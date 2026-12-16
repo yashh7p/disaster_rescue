@@ -47,62 +47,95 @@ def process_incident(incident_id: str):
         sos, lat, lon, accuracy_m, created_utc = row
         accuracy_m = accuracy_m or 50.0
 
+        # Clear previous unverified candidates if reprocessing
+        conn.execute(
+            text("DELETE FROM candidates WHERE incident_id = :id"),
+            {"id": incident_id},
+        )
+
         # Fail-safe (Section 0/17): the mock path always "has" its one tile.
         # In the real pipeline this is where a missing/cloud-covered tile
         # would set status='needs_imagery' and return early instead of
         # guessing silently.
-        det = run_mock_detector(lat, lon)
-
-        loc_likelihood = gaussian_location_likelihood(
-            det["lat"], det["lon"], lat, lon, sigma_m=accuracy_m
-        )
-        img_conf = image_confidence(
-            det["model_score"], det["overlap_with_flood"], det["n_dup"]
-        )
+        detections = run_mock_detector(lat, lon)
+        if not detections:
+            conn.execute(
+                text("UPDATE incidents SET status = 'needs_imagery' WHERE id = :id"),
+                {"id": incident_id},
+            )
+            return {"incident_id": incident_id, "candidates": [], "status": "needs_imagery"}
 
         now = dt.datetime.now(dt.timezone.utc)
         t_sos = created_utc if created_utc.tzinfo else created_utc.replace(tzinfo=dt.timezone.utc)
 
-        result = fused_score(FusionInputs(
-            image_confidence=img_conf,
-            location_likelihood=loc_likelihood,
-            t_now_epoch=now.timestamp(),
-            t_sos_epoch=t_sos.timestamp(),
-            cloud_cover_pct=det["cloud_cover_pct"],
-        ))
+        created_candidates = []
+        for det in detections:
+            loc_likelihood = gaussian_location_likelihood(
+                det["lat"], det["lon"], lat, lon, sigma_m=accuracy_m
+            )
+            img_conf = image_confidence(
+                det["model_score"], det["overlap_with_flood"], det["n_dup"]
+            )
 
-        candidate_id = str(uuid.uuid4())
-        detection_json = {
-            "confidence_components": result.contributions,
-            "detection_class": det["detection_class"],
-            "source_tiles": det["source_tiles"],
-            "processing_version": "v1.0.0",
-            "model_version": "mock-detector-v0",
-            "bounding_box_geojson": None,
-        }
+            result = fused_score(FusionInputs(
+                image_confidence=img_conf,
+                location_likelihood=loc_likelihood,
+                t_now_epoch=now.timestamp(),
+                t_sos_epoch=t_sos.timestamp(),
+                cloud_cover_pct=det["cloud_cover_pct"],
+            ))
 
-        conn.execute(
-            text(
-                "INSERT INTO candidates "
-                "(id, incident_id, geom, score, uncertainty_m, detection_json, crop_s3) "
-                "VALUES (:id, :incident_id, "
-                "ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), "
-                ":score, :uncertainty_m, CAST(:detection_json AS jsonb), :crop_s3)"
-            ),
-            {
-                "id": candidate_id,
-                "incident_id": incident_id,
-                "lon": det["lon"],
-                "lat": det["lat"],
-                "score": result.score,
-                "uncertainty_m": max(accuracy_m * 0.6, 10.0),
-                "detection_json": json.dumps(detection_json),
-                "crop_s3": None,
-            },
-        )
+            candidate_id = str(uuid.uuid4())
+            detection_json = {
+                "confidence_components": result.contributions,
+                "detection_class": det["detection_class"],
+                "source_tiles": det["source_tiles"],
+                "processing_version": "v1.0.0",
+                "model_version": "mock-detector-v0",
+                "bounding_box_geojson": det.get("bounding_box_geojson"),
+            }
+
+            conn.execute(
+                text(
+                    "INSERT INTO candidates "
+                    "(id, incident_id, geom, score, uncertainty_m, detection_json, crop_s3) "
+                    "VALUES (:id, :incident_id, "
+                    "ST_SetSRID(ST_MakePoint(:lon, :lat), 4326), "
+                    ":score, :uncertainty_m, CAST(:detection_json AS jsonb), :crop_s3)"
+                ),
+                {
+                    "id": candidate_id,
+                    "incident_id": incident_id,
+                    "lon": det["lon"],
+                    "lat": det["lat"],
+                    "score": result.score,
+                    "uncertainty_m": max(accuracy_m * 0.6, 10.0),
+                    "detection_json": json.dumps(detection_json),
+                    "crop_s3": None,
+                },
+            )
+            created_candidates.append({"candidate_id": candidate_id, "score": result.score})
+
         conn.execute(
             text("UPDATE incidents SET status = 'candidate_ready' WHERE id = :id"),
             {"id": incident_id},
         )
+        conn.execute(
+            text(
+                "INSERT INTO audit_log (id, incident_id, candidate_id, operator_id, action, detail) "
+                "VALUES (:id, :incident_id, NULL, 'worker', 'pipeline_processed', CAST(:detail AS jsonb))"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "incident_id": incident_id,
+                "detail": json.dumps({"candidate_count": len(created_candidates), "model_version": "mock-detector-v0"}),
+            },
+        )
 
-    return {"incident_id": incident_id, "candidate_id": candidate_id, "score": result.score}
+    created_candidates.sort(key=lambda c: c["score"], reverse=True)
+    return {
+        "incident_id": incident_id,
+        "candidate_id": created_candidates[0]["candidate_id"],
+        "score": created_candidates[0]["score"],
+        "candidate_count": len(created_candidates),
+    }

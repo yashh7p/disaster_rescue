@@ -309,6 +309,79 @@ h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 
 .leaflet-container { background: #0B1420 !important; }
 
+.triage-layout { display: flex; flex-direction: column; gap: 16px; }
+.triage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.triage-header-actions { display: flex; align-items: center; gap: 12px; }
+.health-badge {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+}
+.health-badge.ok { color: var(--good); border-color: rgba(63,191,143,0.4); }
+.health-badge.degraded { color: var(--warn); border-color: rgba(232,163,61,0.4); }
+
+.filter-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.filter-pill {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.filter-pill.active, .filter-pill:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+.table-wrap { padding: 0; overflow-x: auto; }
+.triage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.triage-table th {
+  text-align: left;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.triage-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.triage-table tr:last-child td { border-bottom: none; }
+.triage-table tr:hover td { background: rgba(79,163,209,0.04); }
+.text-right { text-align: right; }
+
+.empty-state { text-align: center; padding: 40px 24px; }
+.empty-state p { margin-bottom: 16px; }
+
+.breadcrumb { margin-bottom: 6px; font-size: 12px; }
+.breadcrumb a { color: var(--accent); text-decoration: none; }
+.breadcrumb a:hover { text-decoration: underline; }
+.header-actions { display: flex; align-items: center; gap: 10px; }
+.status-new { color: var(--accent); border-color: rgba(79,163,209,0.4); }
+
+.dispatch-actions { display: flex; gap: 8px; margin-top: 8px; }
+.dispatch-actions .btn { flex: 1; font-size: 11px; }
+
 @media (max-width: 900px) {
   .incident-body { grid-template-columns: 1fr; }
   .form-grid { grid-template-columns: 1fr; }

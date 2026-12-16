@@ -31,24 +31,47 @@ export default function SosSimulator() {
     }
   }
 
+  function selectCommType(nextType) {
+    setCommType(nextType);
+    if (nextType === "cell" && Number(accuracy) < 100) {
+      setAccuracy(650);
+    } else if (nextType !== "cell" && Number(accuracy) >= 100) {
+      setAccuracy(15);
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
+      const isCellOnly = commType === "cell";
+      const numLat = Number(lat);
+      const numLon = Number(lon);
+      const numAcc = Number(accuracy);
       const sos = {
-        source: "app",
+        source: commType === "sms" ? "sms" : "app",
         user_hash: cryptoRandomHash(),
         timestamp_utc: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
-        coords: { lat: Number(lat), lon: Number(lon) },
-        accuracy_m: Number(accuracy),
+        coords: isCellOnly ? null : { lat: numLat, lon: numLon },
+        accuracy_m: numAcc,
         comm_type: commType,
+        cell_info: isCellOnly
+          ? {
+              mcc: "404",
+              mnc: "10",
+              lac: 12345,
+              cid: 54321,
+              cell_center: { lat: numLat, lon: numLon },
+              cell_uncertainty_m: numAcc,
+            }
+          : null,
         battery_pct: Number(battery),
         consent_flag: consent,
         app_version: "sim-1.0.0",
       };
       const { incident_id } = await submitSos(sos);
-      // small delay so the mock worker has time to produce a candidate
+      // small delay so the mock worker has time to produce candidates
       setTimeout(() => navigate(`/incident/${incident_id}`), 900);
     } catch (err) {
       setError(err.message);
@@ -90,9 +113,9 @@ export default function SosSimulator() {
 
         <label className="field">
           <span>comm_type</span>
-          <select value={commType} onChange={(e) => setCommType(e.target.value)}>
+          <select value={commType} onChange={(e) => selectCommType(e.target.value)}>
             <option value="gps">gps</option>
-            <option value="cell">cell</option>
+            <option value="cell">cell (tower-only)</option>
             <option value="sms">sms</option>
           </select>
         </label>

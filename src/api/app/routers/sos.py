@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
-from ..db import get_db
+from ..db import get_db, _is_sqlite
 from ..models import Incident
 from ..schemas import SOSIn, SOSCreatedOut
 from ..queue import enqueue_incident
@@ -32,10 +32,11 @@ def submit_sos(sos: SOSIn, db: Session = Depends(get_db)):
             detail="SOS must include coords or cell_info.cell_center to be geolocated",
         )
 
+    pt = Point(lon, lat)
     incident = Incident(
         user_hash=sos.user_hash,
         sos=sos.model_dump(),
-        geom=from_shape(Point(lon, lat), srid=4326),
+        geom=pt.wkt if _is_sqlite else from_shape(pt, srid=4326),
         accuracy_m=accuracy_m,
         status="new",
     )
