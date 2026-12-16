@@ -12,7 +12,8 @@ from geoalchemy2.shape import from_shape
 
 from app.main import app
 from app.db import get_db
-from app.models import Incident, Candidate, AuditLog
+from app.models import Incident, Candidate, AuditLog, User
+from app.security import get_current_user
 from app.routers import sos as sos_router
 from app.routers import incidents as inc_router
 
@@ -92,7 +93,11 @@ def _make_client(fake_db):
     def _override_db():
         yield fake_db
 
+    def _override_user():
+        return User(id=str(uuid.uuid4()), email="op@test.local", password_hash="x", role="operator", is_active=True)
+
     app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_current_user] = _override_user
     return TestClient(app, raise_server_exceptions=True)
 
 

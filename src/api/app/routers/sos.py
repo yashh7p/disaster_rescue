@@ -3,10 +3,11 @@ from sqlalchemy.orm import Session
 from geoalchemy2.shape import from_shape
 from shapely.geometry import Point
 
-from ..db import get_db, _is_sqlite
+from ..db import get_db
 from ..models import Incident
 from ..schemas import SOSIn, SOSCreatedOut
 from ..queue import enqueue_incident
+from .incidents import invalidate_incidents_cache
 
 router = APIRouter(prefix="/api/sos", tags=["sos"])
 
@@ -33,16 +34,19 @@ def submit_sos(sos: SOSIn, db: Session = Depends(get_db)):
         )
 
     pt = Point(lon, lat)
+    bind = getattr(db, "bind", None)
+    is_sqlite = bind is not None and bind.dialect.name == "sqlite"
     incident = Incident(
         user_hash=sos.user_hash,
         sos=sos.model_dump(),
-        geom=pt.wkt if _is_sqlite else from_shape(pt, srid=4326),
+        geom=pt.wkt if is_sqlite else from_shape(pt, srid=4326),
         accuracy_m=accuracy_m,
         status="new",
     )
     db.add(incident)
     db.commit()
     db.refresh(incident)
+    invalidate_incidents_cache()
 
     try:
         enqueue_incident(str(incident.id))

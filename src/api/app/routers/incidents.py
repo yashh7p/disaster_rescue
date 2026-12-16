@@ -1,14 +1,16 @@
+import time
 from typing import List, Optional
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from geoalchemy2.shape import to_shape
 from shapely import wkt as shapely_wkt
 
 from ..db import get_db
-from ..models import Incident, Candidate, AuditLog
+from ..models import Incident, Candidate, AuditLog, User
 from ..queue import enqueue_incident
+from ..security import require_role, sanitize_text
 from ..schemas import (
     IncidentOut,
     IncidentSummaryOut,
@@ -19,6 +21,14 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
+
+# Simple in-memory TTL cache (#30) for triage queue list
+_LIST_CACHE: dict[tuple, tuple[float, int, list]] = {}
+_CACHE_TTL_SEC = 3.0
+
+
+def invalidate_incidents_cache():
+    _LIST_CACHE.clear()
 
 
 def _parse_uuid(value: str, label: str = "id") -> str:
@@ -87,21 +97,31 @@ def _incident_to_out(incident, candidates) -> IncidentOut:
 
 @router.get("", response_model=List[IncidentSummaryOut])
 def list_incidents(
+    response: Response,
     status: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    _user: User = Depends(require_role("viewer", "operator", "admin")),
     db: Session = Depends(get_db),
 ):
+    cache_key = (status or "", limit, offset)
+    now = time.monotonic()
+    cached = _LIST_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _CACHE_TTL_SEC:
+        response.headers["X-Total-Count"] = str(cached[1])
+        response.headers["X-Cache"] = "HIT"
+        return cached[2]
+
     query = db.query(Incident)
     if status:
         query = query.filter(Incident.status == status)
-    incidents = (
-        query.order_by(Incident.created_utc.desc())
-        .offset(offset)
-        .limit(limit)
-        .all()
-    )
+    all_matching = query.order_by(Incident.created_utc.desc()).all()
+    total_count = len(all_matching)
+    incidents = all_matching[offset : offset + limit]
+    response.headers["X-Total-Count"] = str(total_count)
+    response.headers["X-Cache"] = "MISS"
     if not incidents:
+        _LIST_CACHE[cache_key] = (now, total_count, [])
         return []
 
     inc_ids = [str(i.id) for i in incidents]
@@ -141,11 +161,16 @@ def list_incidents(
             top_score=s["top_score"],
             top_candidate_id=s["top_id"],
         ))
+    _LIST_CACHE[cache_key] = (now, total_count, out)
     return out
 
 
 @router.get("/{incident_id}", response_model=IncidentOut)
-def get_incident(incident_id: str, db: Session = Depends(get_db)):
+def get_incident(
+    incident_id: str,
+    _user: User = Depends(require_role("viewer", "operator", "admin")),
+    db: Session = Depends(get_db),
+):
     incident_id = _parse_uuid(incident_id, "incident")
     incident = db.query(Incident).filter(Incident.id == incident_id).first()
     if not incident:
@@ -160,7 +185,11 @@ def get_incident(incident_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{incident_id}/audit", response_model=List[AuditLogOut])
-def get_incident_audit(incident_id: str, db: Session = Depends(get_db)):
+def get_incident_audit(
+    incident_id: str,
+    _user: User = Depends(require_role("viewer", "operator", "admin")),
+    db: Session = Depends(get_db),
+):
     incident_id = _parse_uuid(incident_id, "incident")
     incident = db.query(Incident).filter(Incident.id == incident_id).first()
     if not incident:
@@ -186,13 +215,18 @@ def get_incident_audit(incident_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{incident_id}/reprocess")
-def reprocess_incident(incident_id: str, db: Session = Depends(get_db)):
+def reprocess_incident(
+    incident_id: str,
+    _user: User = Depends(require_role("operator", "admin")),
+    db: Session = Depends(get_db),
+):
     incident_id = _parse_uuid(incident_id, "incident")
     incident = db.query(Incident).filter(Incident.id == incident_id).first()
     if not incident:
         raise HTTPException(status_code=404, detail="incident not found")
     incident.status = "new"
     db.commit()
+    invalidate_incidents_cache()
     try:
         enqueue_incident(str(incident.id))
     except Exception:
@@ -203,7 +237,12 @@ def reprocess_incident(incident_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{incident_id}/verify")
-def verify_candidate(incident_id: str, body: VerifyIn, db: Session = Depends(get_db)):
+def verify_candidate(
+    incident_id: str,
+    body: VerifyIn,
+    user: User = Depends(require_role("operator", "admin")),
+    db: Session = Depends(get_db),
+):
     incident_id = _parse_uuid(incident_id, "incident")
     cand_id = _parse_uuid(body.candidate_id, "candidate")
     incident = db.query(Incident).filter(Incident.id == incident_id).first()
@@ -218,20 +257,27 @@ def verify_candidate(incident_id: str, body: VerifyIn, db: Session = Depends(get
         raise HTTPException(status_code=404, detail="candidate not found")
 
     action = "verify" if body.verified else "reject"
+    op_id = sanitize_text(body.operator_id, 128) or user.email
     db.add(AuditLog(
         incident_id=incident_id,
         candidate_id=cand_id,
-        operator_id=body.operator_id,
+        operator_id=op_id,
         action=action,
-        detail={"verified": body.verified},
+        detail={"verified": body.verified, "user_id": str(user.id)},
     ))
     incident.status = "verified" if body.verified else "rejected"
     db.commit()
+    invalidate_incidents_cache()
     return {"recorded": True, "action": action}
 
 
 @router.post("/{incident_id}/dispatch_log")
-def log_would_dispatch(incident_id: str, body: DispatchLogIn, db: Session = Depends(get_db)):
+def log_would_dispatch(
+    incident_id: str,
+    body: DispatchLogIn,
+    user: User = Depends(require_role("operator", "admin")),
+    db: Session = Depends(get_db),
+):
     """
     Section 0 / Section 7: a real dispatch integration is Tier 2. This
     endpoint only records what *would* have been dispatched, for the audit
@@ -250,12 +296,14 @@ def log_would_dispatch(incident_id: str, body: DispatchLogIn, db: Session = Depe
     if not candidate:
         raise HTTPException(status_code=404, detail="candidate not found")
 
+    op_id = sanitize_text(body.operator_id, 128) or user.email
+    clean_note = sanitize_text(body.note, 500)
     db.add(AuditLog(
         incident_id=incident_id,
         candidate_id=cand_id,
-        operator_id=body.operator_id,
+        operator_id=op_id,
         action=body.action,
-        detail={"note": body.note},
+        detail={"note": clean_note, "user_id": str(user.id)},
     ))
     db.commit()
     return {"recorded": True, "action": body.action, "note": "no real dispatch was sent (Tier 1 stub)"}

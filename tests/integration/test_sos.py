@@ -56,12 +56,25 @@ def test_missing_location_returns_400():
     assert resp.status_code == 400
 
 
+def _auth_headers():
+    email = os.environ.get("DEMO_ADMIN_EMAIL", "operator@floodrescue.local")
+    password = os.environ.get("DEMO_ADMIN_PASSWORD", "FloodRescue!2026")
+    resp = requests.post(f"{BASE_URL}/api/auth/login", json={"email": email, "password": password})
+    assert resp.status_code == 200
+    token = resp.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
 def test_valid_sos_creates_and_returns_incident():
     resp = requests.post(f"{BASE_URL}/api/sos", json=_valid_sos())
     assert resp.status_code == 201
     incident_id = resp.json()["incident_id"]
     assert incident_id
 
-    get_resp = requests.get(f"{BASE_URL}/api/incidents/{incident_id}")
+    # Unauthenticated access to incident details must be rejected
+    unauth = requests.get(f"{BASE_URL}/api/incidents/{incident_id}")
+    assert unauth.status_code == 401
+
+    get_resp = requests.get(f"{BASE_URL}/api/incidents/{incident_id}", headers=_auth_headers())
     assert get_resp.status_code == 200
     assert get_resp.json()["incident_id"] == incident_id

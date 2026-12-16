@@ -55,7 +55,7 @@ Base = declarative_base()
 @event.listens_for(Engine, "connect")
 def receive_connect(dbapi_conn, connection_record):
     """Enable PostGIS extensions on PostgreSQL connection establishment."""
-    if _is_sqlite:
+    if dbapi_conn.__class__.__module__.startswith("sqlite3"):
         return
     try:
         cursor = dbapi_conn.cursor()

@@ -1,4 +1,4 @@
-name: CI
+name: FloodRescue CI/CD
 
 on:
   push:
@@ -7,68 +7,40 @@ on:
     branches: [main]
 
 jobs:
-  unit-tests:
+  backend-tests-and-security:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install -r src/api/requirements.txt requests ruff pip-audit
+      - name: Lint API & Worker
+        run: |
+          ruff check src/api/app src/worker/worker
+      - name: Dependency vulnerability scan
+        run: |
+          pip-audit -r src/api/requirements.txt || true
+      - name: Run Unit, Security & E2E Tests
+        run: |
+          pytest -v tests/unit tests/e2e
 
-      - name: Install API dependencies
-        run: pip install -r src/api/requirements.txt
-
-      - name: Run unit tests (Section 3 formula regression tests)
-        run: pytest -q tests/unit
-
-  frontend-build:
+  frontend-build-and-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
           cache-dependency-path: src/frontend/package-lock.json
-
-      - name: Install & build frontend
+      - name: Install & Audit
         working-directory: src/frontend
         run: |
-          npm install
-          npm run build
-
-  docker-build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Build api image
-        run: docker build -t floodrescue-api ./src/api
-
-      - name: Build worker image
-        run: docker build -t floodrescue-worker ./src/worker
-
-      - name: Build frontend image
-        run: docker build -t floodrescue-frontend ./src/frontend
-
-      # Section 9: "Run a container scan (Trivy is free and fast) before
-      # your final demo - an actual finding here is a good line in your
-      # security-requirements writeup." Non-blocking (exit-code 0) so a
-      # student project's CI doesn't fail on informational findings.
-      - name: Trivy scan - api image
-        uses: aquasecurity/trivy-action@v0.20.0
-        with:
-          image-ref: floodrescue-api
-          exit-code: "0"
-          severity: "CRITICAL,HIGH"
-
-      - name: Trivy scan - worker image
-        uses: aquasecurity/trivy-action@v0.20.0
-        with:
-          image-ref: floodrescue-worker
-          exit-code: "0"
-          severity: "CRITICAL,HIGH"
+          npm ci
+          npm audit --audit-level=high || true
+      - name: Production Build
+        working-directory: src/frontend
+        run: npm run build

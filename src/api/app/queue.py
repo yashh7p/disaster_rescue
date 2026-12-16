@@ -40,11 +40,13 @@ def _make_bbox_geojson(lat: float, lon: float, half_size_m: float = 12.0) -> dic
 
 
 def _run_local_pipeline(incident_id: str):
-    from .db import get_db_context, _is_sqlite
+    from .db import get_db_context
     from .models import Incident, Candidate, AuditLog
     from .geo import gaussian_location_likelihood, image_confidence, fused_score, FusionInputs
 
     with get_db_context() as db:
+        bind = getattr(db, "bind", None)
+        is_sqlite = bind is not None and bind.dialect.name == "sqlite"
         inc = db.query(Incident).filter(Incident.id == incident_id).first()
         if not inc:
             return
@@ -91,7 +93,7 @@ def _run_local_pipeline(incident_id: str):
             db.add(Candidate(
                 id=str(uuid.uuid4()),
                 incident_id=incident_id,
-                geom=pt.wkt if _is_sqlite else from_shape(pt, srid=4326),
+                geom=pt.wkt if is_sqlite else from_shape(pt, srid=4326),
                 score=result.score,
                 uncertainty_m=max(accuracy_m * 0.6, 10.0),
                 detection_json={

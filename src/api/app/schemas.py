@@ -1,42 +1,49 @@
-"""Pydantic schemas mirroring project_brief.md Section 2 exactly."""
+"""Pydantic schemas mirroring project_brief.md Section 2 with strict input validation."""
 from typing import Optional, List, Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 
 class Coords(BaseModel):
-    lat: float
-    lon: float
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
 
 
 class CellCenter(BaseModel):
-    lat: float
-    lon: float
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
 
 
 class CellInfo(BaseModel):
-    mcc: Optional[str] = None
-    mnc: Optional[str] = None
-    lac: Optional[int] = None
-    cid: Optional[int] = None
+    mcc: Optional[str] = Field(default=None, max_length=8)
+    mnc: Optional[str] = Field(default=None, max_length=8)
+    lac: Optional[int] = Field(default=None, ge=0)
+    cid: Optional[int] = Field(default=None, ge=0)
     cell_center: Optional[CellCenter] = None
-    cell_uncertainty_m: Optional[float] = None
+    cell_uncertainty_m: Optional[float] = Field(default=None, ge=0.0, le=100000.0)
 
 
 class SOSIn(BaseModel):
     source: Literal["app", "sms", "carrier"]
-    user_hash: str
-    timestamp_utc: str
+    user_hash: str = Field(min_length=8, max_length=128)
+    timestamp_utc: str = Field(min_length=10, max_length=64)
     coords: Optional[Coords] = None
-    accuracy_m: Optional[float] = None
+    accuracy_m: Optional[float] = Field(default=None, ge=0.0, le=100000.0)
     comm_type: Literal["gps", "cell", "sms"]
     cell_info: Optional[CellInfo] = None
-    rssi: Optional[float] = None
-    battery_pct: Optional[int] = None
-    optional_photo_url: Optional[str] = None
+    rssi: Optional[float] = Field(default=None, ge=-200.0, le=50.0)
+    battery_pct: Optional[int] = Field(default=None, ge=0, le=100)
+    optional_photo_url: Optional[str] = Field(default=None, max_length=512)
     consent_flag: bool
-    app_version: Optional[str] = None
-    device_make: Optional[str] = None
-    device_model: Optional[str] = None
+    app_version: Optional[str] = Field(default=None, max_length=32)
+    device_make: Optional[str] = Field(default=None, max_length=64)
+    device_model: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("optional_photo_url")
+    @classmethod
+    def _validate_photo_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and not (v.startswith("https://") or v.startswith("http://") or v.startswith("s3://")):
+            raise ValueError("optional_photo_url must use http(s):// or s3://")
+        return v
 
 
 class SOSCreatedOut(BaseModel):
@@ -103,3 +110,46 @@ class IncidentSummaryOut(BaseModel):
     candidate_count: int = 0
     top_score: Optional[float] = None
     top_candidate_id: Optional[str] = None
+
+
+class RegisterIn(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    role: Literal["operator", "viewer"] = "operator"
+    contact: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or "." not in v.split("@", 1)[-1]:
+            raise ValueError("Invalid email address")
+        return v
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserOut(BaseModel):
+    user_id: str
+    email: str
+    role: str
+    contact: Optional[str] = None
+    created_utc: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    csrf_token: str
+    token_type: str = "bearer"
+    expires_utc: str
+    user: UserOut
+
+
+class PaymentVerifyIn(BaseModel):
+    reference_id: str = Field(min_length=4, max_length=128)
+    amount_cents: int = Field(gt=0, le=100_000_000)
+    currency: str = Field(default="USD", min_length=3, max_length=8)
+    provider: Literal["stripe", "razorpay", "sandbox"] = "sandbox"

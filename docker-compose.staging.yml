@@ -1,0 +1,33 @@
+version: "3.9"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./tools/infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - frontend
+
+  api:
+    environment:
+      ALLOWED_ORIGINS: ${STAGING_ORIGIN:-https://staging.floodrescue.local}
+      RATE_LIMIT_PER_MIN: 120
+      SECRET_KEY: ${SECRET_KEY}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+
+  frontend:
+    environment:
+      VITE_API_BASE_URL: ${STAGING_ORIGIN:-https://staging.floodrescue.local}
+
+volumes:
+  caddy_data:
+  caddy_config:
