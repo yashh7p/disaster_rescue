@@ -101,7 +101,7 @@ def list_incidents(
     status: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    _user: User = Depends(require_role("viewer", "operator", "admin")),
+    _user: User = Depends(require_role("viewer", "operator", "responder", "authority", "admin")),
     db: Session = Depends(get_db),
 ):
     cache_key = (status or "", limit, offset)
@@ -168,7 +168,7 @@ def list_incidents(
 @router.get("/{incident_id}", response_model=IncidentOut)
 def get_incident(
     incident_id: str,
-    _user: User = Depends(require_role("viewer", "operator", "admin")),
+    _user: User = Depends(require_role("viewer", "operator", "responder", "authority", "admin")),
     db: Session = Depends(get_db),
 ):
     incident_id = _parse_uuid(incident_id, "incident")
@@ -187,7 +187,7 @@ def get_incident(
 @router.get("/{incident_id}/audit", response_model=List[AuditLogOut])
 def get_incident_audit(
     incident_id: str,
-    _user: User = Depends(require_role("viewer", "operator", "admin")),
+    _user: User = Depends(require_role("viewer", "operator", "responder", "authority", "admin")),
     db: Session = Depends(get_db),
 ):
     incident_id = _parse_uuid(incident_id, "incident")
@@ -217,7 +217,7 @@ def get_incident_audit(
 @router.post("/{incident_id}/reprocess")
 def reprocess_incident(
     incident_id: str,
-    _user: User = Depends(require_role("operator", "admin")),
+    _user: User = Depends(require_role("operator", "responder", "authority", "admin")),
     db: Session = Depends(get_db),
 ):
     incident_id = _parse_uuid(incident_id, "incident")
@@ -240,7 +240,7 @@ def reprocess_incident(
 def verify_candidate(
     incident_id: str,
     body: VerifyIn,
-    user: User = Depends(require_role("operator", "admin")),
+    user: User = Depends(require_role("operator", "responder", "authority", "admin")),
     db: Session = Depends(get_db),
 ):
     incident_id = _parse_uuid(incident_id, "incident")
@@ -275,7 +275,7 @@ def verify_candidate(
 def log_would_dispatch(
     incident_id: str,
     body: DispatchLogIn,
-    user: User = Depends(require_role("operator", "admin")),
+    user: User = Depends(require_role("operator", "responder", "authority", "admin")),
     db: Session = Depends(get_db),
 ):
     """

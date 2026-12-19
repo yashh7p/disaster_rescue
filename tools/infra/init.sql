@@ -98,3 +98,55 @@ END $$;
 GRANT USAGE ON SCHEMA public TO floodrescue_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON incidents, tiles, candidates, users, user_sessions, donations TO floodrescue_app;
 GRANT SELECT, INSERT ON audit_log TO floodrescue_app;
+
+-- Disaster management tables: watch zones, hazard alerts, shelters, citizen reports
+CREATE TABLE watch_zones (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+  name varchar(120) NOT NULL,
+  lat double precision NOT NULL,
+  lon double precision NOT NULL,
+  radius_km double precision NOT NULL DEFAULT 15.0,
+  min_severity varchar(24) NOT NULL DEFAULT 'moderate',
+  created_utc timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE hazard_alerts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source varchar(48) NOT NULL,
+  hazard_type varchar(48) NOT NULL,
+  severity varchar(24) NOT NULL,
+  title varchar(200) NOT NULL,
+  summary text NOT NULL,
+  lat double precision NOT NULL,
+  lon double precision NOT NULL,
+  radius_km double precision NOT NULL DEFAULT 25.0,
+  active boolean NOT NULL DEFAULT true,
+  created_utc timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE shelters (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name varchar(160) NOT NULL,
+  lat double precision NOT NULL,
+  lon double precision NOT NULL,
+  capacity integer NOT NULL DEFAULT 100,
+  occupied integer NOT NULL DEFAULT 0,
+  status varchar(32) NOT NULL DEFAULT 'open',
+  supplies varchar(255),
+  updated_utc timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE citizen_reports (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  report_type varchar(32) NOT NULL,
+  lat double precision NOT NULL,
+  lon double precision NOT NULL,
+  severity varchar(24) NOT NULL DEFAULT 'moderate',
+  description text NOT NULL,
+  reporter_alias varchar(64),
+  verified boolean NOT NULL DEFAULT false,
+  created_utc timestamptz NOT NULL DEFAULT now()
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON watch_zones, hazard_alerts, shelters, citizen_reports TO floodrescue_app;

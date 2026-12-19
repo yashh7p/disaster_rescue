@@ -14,7 +14,8 @@ from sqlalchemy import text
 from .db import Base, SessionLocal, engine
 from . import models  # noqa: F401
 from .queue import CELERY_BROKER_URL, LOCAL_WORKER
-from .routers import auth, incidents, sos, webhooks
+from .routers import auth, disaster, incidents, sos, webhooks
+from .routers.disaster import seed_default_disaster_data
 from .security import ensure_default_demo_user
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(message)s")
@@ -39,6 +40,7 @@ async def lifespan(app: FastAPI):
         db = SessionLocal()
         try:
             ensure_default_demo_user(db)
+            seed_default_disaster_data(db)
         finally:
             db.close()
     except Exception as exc:
@@ -145,6 +147,7 @@ app.include_router(auth.router)
 app.include_router(sos.router)
 app.include_router(incidents.router)
 app.include_router(webhooks.router)
+app.include_router(disaster.router)
 
 
 @app.get("/health")

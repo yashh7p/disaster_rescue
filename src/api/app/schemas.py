@@ -115,7 +115,15 @@ class IncidentSummaryOut(BaseModel):
 class RegisterIn(BaseModel):
     email: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=8, max_length=128)
-    role: Literal["operator", "viewer"] = "operator"
+    role: Literal[
+        "operator",
+        "viewer",
+        "citizen",
+        "responder",
+        "volunteer",
+        "shelter_manager",
+        "authority",
+    ] = "operator"
     contact: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("email")
@@ -153,3 +161,71 @@ class PaymentVerifyIn(BaseModel):
     amount_cents: int = Field(gt=0, le=100_000_000)
     currency: str = Field(default="USD", min_length=3, max_length=8)
     provider: Literal["stripe", "razorpay", "sandbox"] = "sandbox"
+
+
+class WatchZoneIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+    radius_km: float = Field(default=15.0, ge=0.5, le=500.0)
+    min_severity: Literal["advisory", "moderate", "severe", "extreme"] = "moderate"
+
+
+class WatchZoneOut(WatchZoneIn):
+    zone_id: str
+    created_utc: str
+
+
+class HazardAlertIn(BaseModel):
+    source: str = Field(default="Authority", min_length=2, max_length=48)
+    hazard_type: Literal["flood", "cyclone", "earthquake", "landslide", "storm"] = "flood"
+    severity: Literal["advisory", "moderate", "severe", "extreme"] = "severe"
+    title: str = Field(min_length=4, max_length=200)
+    summary: str = Field(min_length=4, max_length=1000)
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+    radius_km: float = Field(default=25.0, ge=1.0, le=1000.0)
+
+
+class HazardAlertOut(HazardAlertIn):
+    alert_id: str
+    active: bool
+    created_utc: str
+    matched_watch_zones: List[str] = []
+
+
+class ShelterIn(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+    capacity: int = Field(ge=1, le=100000)
+    occupied: int = Field(default=0, ge=0, le=100000)
+    status: Literal["open", "full", "closed"] = "open"
+    supplies: Optional[str] = Field(default=None, max_length=255)
+
+
+class ShelterPatchIn(BaseModel):
+    occupied: Optional[int] = Field(default=None, ge=0, le=100000)
+    status: Optional[Literal["open", "full", "closed"]] = None
+    supplies: Optional[str] = Field(default=None, max_length=255)
+
+
+class ShelterOut(ShelterIn):
+    shelter_id: str
+    distance_km: Optional[float] = None
+    updated_utc: str
+
+
+class CitizenReportIn(BaseModel):
+    report_type: Literal["flood_depth", "road_blocked", "power_out", "safe_checkin", "need_rescue"]
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+    severity: Literal["advisory", "moderate", "severe", "extreme"] = "moderate"
+    description: str = Field(min_length=2, max_length=600)
+    reporter_alias: Optional[str] = Field(default=None, max_length=64)
+
+
+class CitizenReportOut(CitizenReportIn):
+    report_id: str
+    verified: bool
+    created_utc: str
